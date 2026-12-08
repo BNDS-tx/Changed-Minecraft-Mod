@@ -121,8 +121,9 @@ public abstract class AbstractLatexBlock extends Block implements LatexCoveringS
         /*if (!Changed.config.server.canBlockBeCovered(event.plannedState.getBlock()))
             return InteractionResult.FAIL;*/
 
-        level.setBlockAndUpdate(event.blockPos, event.getPlannedState());
+        event.getPreProcess().accept(level, event.blockPos);
         LatexCoverState.setAtAndUpdate(level, event.blockPos, event.plannedCoverState);
+        level.setBlockAndUpdate(event.blockPos, event.getPlannedState());
 
         event.getPostProcess().accept(level, event.blockPos);
         return true;
@@ -164,7 +165,7 @@ public abstract class AbstractLatexBlock extends Block implements LatexCoveringS
 
     @Override
     public List<ItemStack> getDrops(BlockState blockState, LootParams.Builder builder) {
-        if (EnchantmentHelper.getItemEnchantmentLevel(Enchantments.SILK_TOUCH, builder.getParameter(LootContextParams.TOOL)) > 0)
+        if (builder.getParameter(LootContextParams.TOOL).getEnchantmentLevel(Enchantments.SILK_TOUCH) > 0)
             return List.of(new ItemStack(this));
         return List.of(goo.get().getDefaultInstance(), goo.get().getDefaultInstance(), goo.get().getDefaultInstance());
     }

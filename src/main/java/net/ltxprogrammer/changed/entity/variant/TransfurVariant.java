@@ -2,6 +2,8 @@ package net.ltxprogrammer.changed.entity.variant;
 
 import com.mojang.datafixers.util.Either;
 import com.mojang.datafixers.util.Pair;
+import it.unimi.dsi.fastutil.objects.Object2DoubleArrayMap;
+import it.unimi.dsi.fastutil.objects.ObjectArrayList;
 import net.ltxprogrammer.changed.Changed;
 import net.ltxprogrammer.changed.ability.AbstractAbility;
 import net.ltxprogrammer.changed.ability.IAbstractChangedEntity;
@@ -13,6 +15,7 @@ import net.ltxprogrammer.changed.process.ProcessTransfur;
 import net.ltxprogrammer.changed.process.TransfurEvents;
 import net.ltxprogrammer.changed.util.Color3;
 import net.ltxprogrammer.changed.util.EntityUtil;
+import net.ltxprogrammer.changed.util.ReversibleKeyedMap;
 import net.ltxprogrammer.changed.world.enchantments.FormFittingEnchantment;
 import net.minecraft.client.Minecraft;
 import net.minecraft.resources.ResourceLocation;
@@ -36,12 +39,12 @@ import net.minecraftforge.registries.ForgeRegistries;
 import org.jetbrains.annotations.NotNull;
 
 import javax.annotation.Nullable;
-import java.util.*;
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
 import java.util.concurrent.atomic.AtomicInteger;
-import java.util.function.BiPredicate;
-import java.util.function.Function;
-import java.util.function.Predicate;
-import java.util.function.Supplier;
+import java.util.function.*;
 import java.util.stream.Stream;
 
 public class TransfurVariant<T extends ChangedEntity> {
@@ -61,7 +64,9 @@ public class TransfurVariant<T extends ChangedEntity> {
         return ChangedRegistry.TRANSFUR_VARIANT.get().getKey(this);
     }
 
-    public TransfurMode transfurMode() { return transfurMode; }
+    public TransfurMode transfurMode() {
+        return transfurMode;
+    }
 
     public boolean isGendered() {
         return ChangedTransfurVariants.Gendered.hasOpposite(this);
@@ -148,12 +153,27 @@ public class TransfurVariant<T extends ChangedEntity> {
     public final TransfurMode transfurMode;
     public final float cameraZOffset;
     public final ResourceLocation sound;
+    @Deprecated
+    public final List<Supplier<? extends AbstractAbility<?>>> defaultAbilities;
+    @Deprecated
+    public final Map<Supplier<VariantFeature>, Double> defaultVariantFeatures;
 
     public TransfurVariant(Supplier<EntityType<T>> ctor,
                            BreatheMode breatheMode,
                            VisionType visionType, UseItemMode itemUseMode, @Nullable BiPredicate<T, PathfinderMob> scares, TransfurMode transfurMode,
                            float cameraZOffset, ResourceLocation sound) {
+        this(ctor, List.of(), new HashMap<>(), breatheMode, visionType, itemUseMode, scares, transfurMode, cameraZOffset, sound);
+    }
+
+    public TransfurVariant(Supplier<EntityType<T>> ctor,
+                           List<Supplier<? extends AbstractAbility<?>>> defaultAbilities,
+                           Map<Supplier<VariantFeature>, Double> defaultVariantFeatures,
+                           BreatheMode breatheMode,
+                           VisionType visionType, UseItemMode itemUseMode, @Nullable BiPredicate<T, PathfinderMob> scares, TransfurMode transfurMode,
+                           float cameraZOffset, ResourceLocation sound) {
         this.ctor = ctor;
+        this.defaultVariantFeatures = defaultVariantFeatures;
+        this.defaultAbilities = defaultAbilities;
         this.breatheMode = breatheMode;
         this.visionType = visionType;
         this.itemUseMode = itemUseMode;
@@ -161,6 +181,16 @@ public class TransfurVariant<T extends ChangedEntity> {
         this.transfurMode = transfurMode;
         this.cameraZOffset = cameraZOffset;
         this.sound = sound;
+    }
+
+    @Deprecated
+    public List<Supplier<? extends AbstractAbility<?>>> getDefaultAbilities() {
+        return defaultAbilities;
+    }
+
+    @Deprecated
+    public Map<Supplier<VariantFeature>, Double> getDefaultVariantFeatures() {
+        return defaultVariantFeatures;
     }
 
     @Deprecated
@@ -228,9 +258,7 @@ public class TransfurVariant<T extends ChangedEntity> {
         if (itemStack.getItem() instanceof ExtendedItemProperties wearableItem) {
             if (!wearableItem.allowedInSlot(itemStack, entity, slot))
                 return false;
-        }
-
-        else { // Default expected entity shapes
+        } else { // Default expected entity shapes
             boolean shapeFits = switch (slot) {
                 case HEAD -> entity.getEntityShape().getHeadShape() == ClothingShape.Head.ANTHRO;
                 case CHEST -> entity.getEntityShape().getTorsoShape() == ClothingShape.Torso.ANTHRO;
@@ -269,7 +297,7 @@ public class TransfurVariant<T extends ChangedEntity> {
                 // Let items not taken to drop normally
             }
         } else if (mapFrom instanceof MobDataExtension mob) { // Inherit equipment and drop chance
-            boolean hurtByPlayerAtAll = ((LivingEntityDataExtension)mapFrom).changed$getLastHurtByPlayerTime() > 0;
+            boolean hurtByPlayerAtAll = ((LivingEntityDataExtension) mapFrom).changed$getLastHurtByPlayerTime() > 0;
             boolean recipientIsPlayer = mapTo.isPlayer();
             for (EquipmentSlot slot : EquipmentSlot.values()) {
                 ItemStack itemstack = mapFrom.getItemBySlot(slot);
@@ -278,7 +306,7 @@ public class TransfurVariant<T extends ChangedEntity> {
                 if (slot.isArmor() && newEntity.getItemBySlot(slot).isEmpty() && canEntityWearItem(mapTo.getChangedEntity(), itemstack, slot)) { // Take armor
                     if (recipientIsPlayer) { // Simulate drop chance when player is getting items
                         boolean guaranteedDrop = f > 1.0F;
-                        if (!itemstack.isEmpty() && !EnchantmentHelper.hasVanishingCurse(itemstack) && Math.max(mapFrom.getRandom().nextFloat() - (float)0 * 0.01F, 0.0F) < f) {
+                        if (!itemstack.isEmpty() && !EnchantmentHelper.hasVanishingCurse(itemstack) && Math.max(mapFrom.getRandom().nextFloat() - (float) 0 * 0.01F, 0.0F) < f) {
                             if (!guaranteedDrop && itemstack.isDamageableItem()) {
                                 itemstack.setDamageValue(itemstack.getMaxDamage() - mapFrom.getRandom().nextInt(1 + mapFrom.getRandom().nextInt(Math.max(itemstack.getMaxDamage() - 3, 1))));
                             }
@@ -295,7 +323,7 @@ public class TransfurVariant<T extends ChangedEntity> {
                     mapFrom.setItemSlot(slot, ItemStack.EMPTY);
                 } else { // Drop items based on drop chance
                     boolean guaranteedDrop = f > 1.0F;
-                    if (!itemstack.isEmpty() && !EnchantmentHelper.hasVanishingCurse(itemstack) && (hurtByPlayerAtAll || guaranteedDrop) && Math.max(mapFrom.getRandom().nextFloat() - (float)0 * 0.01F, 0.0F) < f) {
+                    if (!itemstack.isEmpty() && !EnchantmentHelper.hasVanishingCurse(itemstack) && (hurtByPlayerAtAll || guaranteedDrop) && Math.max(mapFrom.getRandom().nextFloat() - (float) 0 * 0.01F, 0.0F) < f) {
                         if (!guaranteedDrop && itemstack.isDamageableItem()) {
                             itemstack.setDamageValue(itemstack.getMaxDamage() - mapFrom.getRandom().nextInt(1 + mapFrom.getRandom().nextInt(Math.max(itemstack.getMaxDamage() - 3, 1))));
                         }
@@ -339,7 +367,7 @@ public class TransfurVariant<T extends ChangedEntity> {
     }
 
     public static void takeOldEntityExperience(@NotNull IAbstractChangedEntity mapTo, @NotNull LivingEntity mapFrom) {
-        var ext = (LivingEntityDataExtension)mapFrom;
+        var ext = (LivingEntityDataExtension) mapFrom;
 
         if (mapFrom.level() instanceof ServerLevel && !mapFrom.wasExperienceConsumed() && (ext.changed$isAlwaysExperienceDropper() || ext.changed$getLastHurtByPlayerTime() > 0 && mapFrom.shouldDropExperience() && mapFrom.level().getGameRules().getBoolean(GameRules.RULE_DOMOBLOOT))) {
             int preReward = mapFrom.getExperienceReward();
@@ -385,7 +413,7 @@ public class TransfurVariant<T extends ChangedEntity> {
 
         IAbstractChangedEntity abstraction = IAbstractChangedEntity.forEntity(newEntity);
         if (entity instanceof Player player) {
-            newEntity.getBasicPlayerInfo().copyFrom(((PlayerDataExtension)player).getBasicPlayerInfo());
+            newEntity.getBasicPlayerInfo().copyFrom(((PlayerDataExtension) player).getBasicPlayerInfo());
             if (ProcessTransfur.isPlayerTransfurred(player))
                 newEntity.copyTraitsFrom(IAbstractChangedEntity.forPlayer(player));
 
@@ -464,18 +492,22 @@ public class TransfurVariant<T extends ChangedEntity> {
         boolean reducedFall = false;
         VisionType visionType = VisionType.NORMAL;
         UseItemMode itemUseMode = UseItemMode.NORMAL;
-        @Nullable BiPredicate<T, PathfinderMob> scares = null;
+        @Nullable
+        BiPredicate<T, PathfinderMob> scares = null;
         TransfurMode transfurMode = TransfurMode.REPLICATION;
-        List<Function<EntityType<?>, ? extends AbstractAbility<?>>> abilities = new ArrayList<>();
         float cameraZOffset = 0.0F;
         ResourceLocation sound = ChangedSounds.TRANSFUR_BY_LATEX.getId();
+
+        List<Supplier<? extends AbstractAbility<?>>> abilities = new ObjectArrayList<>();
+        Map<Supplier<VariantFeature>, Double> variantFeatures = new Object2DoubleArrayMap<>();
 
         public Builder(Supplier<EntityType<T>> entityType) {
             this.entityType = entityType;
             this.scares(AbstractVillager.class, TransfurVariant::shouldScareVillager);
         }
 
-        public void ignored() {}
+        public void ignored() {
+        }
 
         public static <T extends ChangedEntity> Builder<T> of(Supplier<EntityType<T>> entityType) {
             return new Builder<T>(entityType);
@@ -488,23 +520,28 @@ public class TransfurVariant<T extends ChangedEntity> {
 
         @Deprecated(forRemoval = true)
         public Builder<T> gills(boolean suffocate_on_land) {
-            this.breatheMode = suffocate_on_land ? BreatheMode.WATER : BreatheMode.ANY; return this;
+            this.breatheMode = suffocate_on_land ? BreatheMode.WATER : BreatheMode.ANY;
+            return this;
         }
 
         public Builder<T> breatheMode(BreatheMode mode) {
-            this.breatheMode = mode; return this;
+            this.breatheMode = mode;
+            return this;
         }
 
         public Builder<T> noVision() {
-            this.visionType = VisionType.BLIND; return this;
+            this.visionType = VisionType.BLIND;
+            return this;
         }
 
         public Builder<T> noVision(boolean v) {
-            this.visionType = v ? VisionType.BLIND : visionType; return this;
+            this.visionType = v ? VisionType.BLIND : visionType;
+            return this;
         }
 
         public Builder<T> reducedFall(boolean v) {
-            this.reducedFall = v; return this;
+            this.reducedFall = v;
+            return this;
         }
 
         @Deprecated(forRemoval = true)
@@ -527,7 +564,7 @@ public class TransfurVariant<T extends ChangedEntity> {
 
         public <E extends PathfinderMob> Builder<T> scares(Class<E> type, BiPredicate<T, E> predicate) {
             final BiPredicate<T, PathfinderMob> wrappingPredicate = (aggressor, target) -> {
-                return type.isInstance(target) && predicate.test(aggressor, (E)target);
+                return type.isInstance(target) && predicate.test(aggressor, (E) target);
             };
             scares = scares == null ? wrappingPredicate : scares.or(wrappingPredicate);
             return this;
@@ -544,43 +581,60 @@ public class TransfurVariant<T extends ChangedEntity> {
             return this;
         }
 
-        @Deprecated(forRemoval = true)
+        @Deprecated
         public Builder<T> glide() {
             return glide(true);
         }
 
-        @Deprecated(forRemoval = true)
+        @Deprecated
         public Builder<T> glide(boolean enable) {
+            addVariantFeature(ChangedVariantFeatures.FLIGHT_PASSIVE_GLIDE, enable ? 1 : 0);
             return this;
         }
 
-        @Deprecated(forRemoval = true)
+        @Deprecated
         public Builder<T> doubleJump() {
             return extraJumps(1);
         }
 
-        @Deprecated(forRemoval = true)
+        @Deprecated
         public Builder<T> extraJumps(int count) {
+            addVariantFeature(ChangedVariantFeatures.MIDAIR_JUMPS, count);
             return this;
         }
 
-        @Deprecated(forRemoval = true)
+        @Deprecated
         public Builder<T> addAbility(Function<EntityType<?>, ? extends AbstractAbility<?>> ability) {
+            if (ability != null)
+                this.abilities.add(() -> ability.apply(this.entityType.get()));
+            return this;
+        }
+
+        @Deprecated
+        public Builder<T> addAbility(Supplier<? extends AbstractAbility<?>> ability) {
             if (ability != null)
                 this.abilities.add(ability);
             return this;
         }
 
-        @Deprecated(forRemoval = true)
-        public Builder<T> addAbility(Supplier<? extends AbstractAbility<?>> ability) {
-            if (ability != null)
-                this.abilities.add(type -> ability.get());
+        @Deprecated
+        public Builder<T> abilities(List<Supplier<? extends AbstractAbility<?>>> abilities) {
+            this.abilities = new ArrayList<>(abilities);
             return this;
         }
 
-        @Deprecated(forRemoval = true)
-        public Builder<T> abilities(List<Function<EntityType<?>, ? extends AbstractAbility<?>>> abilities) {
-            this.abilities = new ArrayList<>(abilities); return this;
+        @Deprecated
+        public Builder<T> addVariantFeature(Supplier<VariantFeature> variantFeature, double value) {
+            if (variantFeature != null) {
+                this.variantFeatures.put(variantFeature, value);
+            }
+            return this;
+        }
+
+        @Deprecated
+        public Builder<T> variantFeatures(Map<Supplier<VariantFeature>, Double> variantFeatures) {
+            this.variantFeatures = variantFeatures;
+            return this;
         }
 
         @Deprecated(forRemoval = true)
@@ -604,15 +658,18 @@ public class TransfurVariant<T extends ChangedEntity> {
         }
 
         public Builder<T> nightVision() {
-            this.visionType = VisionType.NIGHT_VISION; return this;
+            this.visionType = VisionType.NIGHT_VISION;
+            return this;
         }
 
         public Builder<T> nightVision(boolean v) {
-            this.visionType = v ? VisionType.NIGHT_VISION : visionType; return this;
+            this.visionType = v ? VisionType.NIGHT_VISION : visionType;
+            return this;
         }
 
         public Builder<T> visionType(VisionType type) {
-            this.visionType = type; return this;
+            this.visionType = type;
+            return this;
         }
 
         @Deprecated(forRemoval = true)
@@ -625,25 +682,30 @@ public class TransfurVariant<T extends ChangedEntity> {
             return this;
         }
 
+        /**Use ChangedAttributes.MINING_SPEED to define the transfur mining strength*/
         @Deprecated(forRemoval = true)
         public Builder<T> miningStrength(MiningStrength strength) {
             return this;
         }
 
         public Builder<T> transfurMode(TransfurMode mode) {
-            this.transfurMode = mode; return this;
+            this.transfurMode = mode;
+            return this;
         }
 
+        /**Use EntityShape to define the transfur "legs state"*/
         @Deprecated(forRemoval = true)
         public Builder<T> noLegs() {
             return this;
         }
 
+        /**Use EntityShape to define the transfur "legs state"*/
         @Deprecated(forRemoval = true)
         public Builder<T> hasLegs(boolean v) {
             return this;
         }
 
+        /**Use EntityShape to define the transfur "legs state"*/
         @Deprecated(forRemoval = true)
         public Builder<T> quadrupedal() {
             return this;
@@ -673,7 +735,7 @@ public class TransfurVariant<T extends ChangedEntity> {
         }
 
         public TransfurVariant<T> build() {
-            return new TransfurVariant<>(entityType, breatheMode,
+            return new TransfurVariant<>(entityType, abilities, variantFeatures, breatheMode,
                     visionType, itemUseMode, scares, transfurMode, cameraZOffset, sound);
         }
     }
